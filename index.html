@@ -217,10 +217,34 @@ html[data-theme="dark"] .tagcloud .tags a{background:rgba(255,255,255,.05)}
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
   .post:hover,.explore-grid a:hover,.hero-tags a:hover{transform:none}
 }
-#live2d-widget-root{position:fixed;right:0;bottom:0;z-index:40;pointer-events:none}
-#live2d-widget-root canvas{pointer-events:auto;filter:drop-shadow(0 18px 30px rgba(15,23,42,.22))}
-.hide-mascot #live2d-widget-root{display:none}
-@media(max-width:767px){#live2d-widget-root{opacity:.9}}
+.dock{position:fixed;right:6px;bottom:-6px;z-index:40;width:210px;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  transition:opacity .45s ease,transform .45s ease}
+.dock.gone{opacity:0;transform:translateY(24px);pointer-events:none}
+.dock figure{margin:0;position:relative;width:100%;cursor:grab;
+  animation:bob 5.2s ease-in-out infinite}
+.dock.gone figure{animation:none}
+.dock img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;
+  filter:drop-shadow(0 16px 26px rgba(30,41,59,.26))}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-.4deg)}50%{transform:translateY(-8px) rotate(.4deg)}}
+.dock .bubble{position:relative;max-width:186px;padding:9px 13px;border-radius:14px;
+  background:var(--card-hi);backdrop-filter:blur(10px);border:1px solid var(--line);
+  font-size:12px;line-height:1.6;color:var(--ink-2);text-align:center;
+  box-shadow:0 12px 26px -18px rgba(30,41,59,.5);
+  opacity:0;transform:translateY(6px);transition:opacity .3s,transform .3s;pointer-events:none}
+.dock .bubble.show{opacity:1;transform:none}
+.dock .bubble::after{content:"";position:absolute;left:50%;bottom:-5px;width:9px;height:9px;
+  translate:-50% 0;rotate:45deg;background:var(--card-hi);border-right:1px solid var(--line);
+  border-bottom:1px solid var(--line)}
+.dock .close{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;
+  border:1px solid var(--line);background:var(--card-hi);color:var(--ink-3);cursor:pointer;
+  font-size:13px;line-height:1;display:grid;place-items:center;opacity:0;transition:opacity .25s}
+.dock figure:hover .close{opacity:1}
+@media(max-width:767px){
+  .dock{width:140px;right:0;bottom:-4px}
+  .dock .bubble{font-size:11px;max-width:140px}
+}
+@media(prefers-reduced-motion:reduce){.dock figure{animation:none}}
 </style>
 </head>
 <body>
@@ -348,10 +372,10 @@ html[data-theme="dark"] .tagcloud .tags a{background:rgba(255,255,255,.05)}
       </section>
 
       <section class="card mascot reveal">
-        <h3>看板娘 <span class="mono" style="font-size:11px;color:var(--ink-3)">Live2D</span></h3>
-        <p>她在右下角等你。可以摸摸头、拖动，也会自己眨眼睛。</p>
+        <h3>看板娘 <span class="mono" style="font-size:11px;color:var(--ink-3)">Umbrella Girl</span></h3>
+        <p>右下角撑伞的那位，会眨眼、会随页面轻轻浮动。点她一下，她会说句话。</p>
         <div class="mascot-actions">
-          <button class="btn" id="mascotShow" disabled>正在唤醒…</button>
+          <button class="btn" id="mascotShow" disabled>她已经在右下角了</button>
           <button class="btn ghost" id="mascotHide">让她先藏起来</button>
         </div>
       </section>
@@ -390,7 +414,13 @@ html[data-theme="dark"] .tagcloud .tags a{background:rgba(255,255,255,.05)}
   </footer>
 </main>
 
-<div id="live2d-widget-root"></div>
+<div id="live2d-widget-root" class="dock" aria-hidden="false">
+  <div class="bubble" id="mascotBubble">今天也在下雨呢，慢慢看吧 ☂</div>
+  <figure id="mascotFigure">
+    <img id="mascotImg" src="https://aka.doubaocdn.com/s/uElRlUnXed" alt="看板娘">
+    <button class="close" id="mascotClose" title="藏起来" aria-label="藏起来">✕</button>
+  </figure>
+</div>
 
 <script>
 (function(){
@@ -412,45 +442,61 @@ html[data-theme="dark"] .tagcloud .tags a{background:rgba(255,255,255,.05)}
     els.forEach(function(el,i){ el.style.transitionDelay=(i*70)+'ms'; io.observe(el); });
   } else { els.forEach(function(el){el.classList.add('in')}); }
 
+  var dock=document.getElementById('live2d-widget-root');
+  var img=document.getElementById('mascotImg');
+  var bubble=document.getElementById('mascotBubble');
   var showBtn=document.getElementById('mascotShow'), hideBtn=document.getElementById('mascotHide');
-  var loaded=false;
-  showBtn.addEventListener('click',function(){
-    document.body.classList.remove('hide-mascot');
-    if(loaded) return;
-    loadMascot();
-  });
-  hideBtn.addEventListener('click',function(){ document.body.classList.add('hide-mascot'); });
+  var OPEN='https://aka.doubaocdn.com/s/uElRlUnXed', CLOSE='https://aka.doubaocdn.com/s/UB3JvVN5q2';
 
-  var srcs=[
-    'https://unpkg.com/live2d-widget@3.1.4/lib/L2Dwidget.min.js',
-    'https://cdn.jsdelivr.net/npm/live2d-widget@3.1.4/lib/L2Dwidget.min.js',
-    'https://fastly.jsdelivr.net/npm/live2d-widget@3.1.4/lib/L2Dwidget.min.js'
-  ];
-  function loadMascot(){ tryLoad(0); }
-  function tryLoad(i){
-    if(i>=srcs.length){ showBtn.textContent='看板娘没叫醒，点我重试'; showBtn.disabled=false;
-      showBtn.onclick=function(){ tryLoad(0) }; return; }
-    var s=document.createElement('script');
-    s.src=srcs[i]; s.async=true;
-    s.onload=function(){ initMascot(srcs[i],i); };
-    s.onerror=function(){ s.remove(); tryLoad(i+1); };
-    document.head.appendChild(s);
+  function showDock(on){
+    dock.classList.toggle('gone', !on);
+    showBtn.disabled = on;
+    showBtn.textContent = on ? '她已经在右下角了' : '叫她出来';
+    if(!on) return;
+    say('今天也在下雨呢，慢慢看吧 \u2602');
   }
-  function initMascot(base,i){
-    try{
-      var jsonPath='https://unpkg.com/live2d-widget-model-shizuku@1.0.5/assets/shizuku.model.json';
-      window.L2Dwidget.init({
-        model:{jsonPath:jsonPath},
-        display:{position:'right',width:200,height:300,hOffset:8,vOffset:-14},
-        mobile:{show:true,scale:0.55},
-        react:{opacityDefault:0.92,opacityOnHover:0.55},
-        dialog:{enable:false},
-        log:false
-      });
-      loaded=true; showBtn.textContent='她已经在右下角了'; showBtn.disabled=true;
-    }catch(e){ tryLoad(i+1); }
+  var saying=null;
+  function say(text, hold){
+    bubble.textContent=text; bubble.classList.add('show');
+    clearTimeout(saying);
+    saying=setTimeout(function(){ bubble.classList.remove('show'); }, hold||6000);
   }
-  tryLoad(0);
+
+  showBtn.addEventListener('click',function(){ showDock(true); });
+  hideBtn.addEventListener('click',function(){ showDock(false); });
+  document.getElementById('mascotClose').addEventListener('click',function(){ showDock(false); });
+
+  var blinkTimer=null;
+  function scheduleBlink(){
+    clearTimeout(blinkTimer);
+    blinkTimer=setTimeout(function(){
+      img.src=CLOSE;
+      setTimeout(function(){ img.src=OPEN; }, 150);
+      scheduleBlink();
+    }, 3000+Math.random()*3800);
+  }
+  var firstLoad=true;
+  img.addEventListener('load',function(){ if(firstLoad){ firstLoad=false; scheduleBlink(); } });
+  if(img.complete && img.naturalWidth){ firstLoad=false; scheduleBlink(); }
+
+  var lines=['雨一直下，伞就一直撑。','这篇文章写的时候挺费劲的，谢谢你还点进来。','要不要去归档里翻一翻？','工具都在作品页，随手拿。','注意休息，别一口气刷到天亮。'];
+  var li=0;
+  var fig=document.getElementById('mascotFigure');
+  var down=false, moved=false, sx=0, sy=0;
+  fig.addEventListener('pointerdown',function(e){ down=true; moved=false; sx=e.clientX; sy=e.clientY; fig.style.cursor='grabbing'; });
+  window.addEventListener('pointermove',function(e){
+    if(!down) return;
+    if(Math.abs(e.clientX-sx)>6||Math.abs(e.clientY-sy)>6) moved=true;
+  });
+  window.addEventListener('pointerup',function(){
+    if(!down) return; down=false; fig.style.cursor='grab';
+    if(moved) return;
+    li=(li+1)%lines.length;
+    say(lines[li]);
+  });
+
+  showDock(true);
+  setTimeout(function(){ bubble.classList.remove('show'); }, 6500);
 
   fetch('https://raw.githubusercontent.com/cyhub1122/cyhub1122.github.io/main/rss.xml',{mode:'cors'})
     .then(function(r){return r.ok?r.text():null})
@@ -459,21 +505,21 @@ html[data-theme="dark"] .tagcloud .tags a{background:rgba(255,255,255,.05)}
       var doc=new DOMParser().parseFromString(t,'application/xml');
       var items=[].slice.call(doc.querySelectorAll('item')).slice(0,6);
       if(!items.length) return;
-      function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
       var list=document.getElementById('postList');
       var host='https://cyhub1122.github.io';
       list.innerHTML=items.map(function(it){
-        var link=((it.querySelector('link')||{}).textContent||'').replace(/^https?:\/\/[^/]+/,'');
+        var link=(it.querySelector('link')||{}).textContent||'';
+        link=link.replace(/^https?:\/\/cyhub1122\.github\.io/,'').replace(/^https?:\/\/[^/]+/,'');
         if(link && link[0]!=='/') link='/'+link;
         var title=(it.querySelector('title')||{}).textContent||'';
-        var d=new Date(((it.querySelector('pubDate')||{}).textContent)||'');
+        var d=new Date((it.querySelector('pubDate')||{}).textContent||'');
         var ds=isNaN(d)?'':(('0'+(d.getMonth()+1)).slice(-2)+' · '+('0'+d.getDate()).slice(-2));
         var desc=((it.querySelector('description')||{}).textContent||'').replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim().slice(0,60);
         return '<a class="post" href="'+host+link+'"><time class="mono">'+ds+'</time><div class="post-body"><div class="post-title">'+esc(title)+'</div><div class="post-desc">'+esc(desc)+'</div></div><span class="arrow">↗</span></a>';
       }).join('');
+      function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
     }).catch(function(){});
 })();
 </script>
 </body>
-</html>
 </html>
